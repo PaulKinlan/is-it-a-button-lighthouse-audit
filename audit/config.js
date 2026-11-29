@@ -1,24 +1,27 @@
-module.exports = {
-  extends: 'lighthouse:default',
-  audits: [
-    'anchor-looks-like-a-button'
-  ],
-  passes: [
+import NonOccludedAnchorElements from "./gatherer.js";
+import BigScreenshot from "./big-screenshot-gatherer.js";
+import AnchorLooksLikeAButtonAudit from "./anchor-looks-like-a-button.js";
+
+export default {
+  extends: "lighthouse:default",
+  artifacts: [
     {
-      passName: 'defaultPass',
-      gatherers: [
-        './gatherer.js',
-        './big-screenshot-gatherer.js'
-      ]
-    }
+      id: "NonOccludedAnchorElements",
+      gatherer: NonOccludedAnchorElements,
+    },
+    {
+      id: "BigScreenshot",
+      gatherer: BigScreenshot,
+    },
   ],
+  audits: [AnchorLooksLikeAButtonAudit],
   categories: {
     custom_ally: {
-      title: 'ML A11Y Metrics',
-      description: 'A11Y Metrics done by ML.',
+      title: "ML A11Y Metrics",
+      description: "A11Y Metrics done by ML.",
       auditRefs: [
         // When we add more custom audits, `weight` controls how they're averaged together.
-        {id: 'anchor-looks-like-a-button', weight: 1},
+        { id: "anchor-looks-like-a-button", weight: 1 },
       ],
     },
   },

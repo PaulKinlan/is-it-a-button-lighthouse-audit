@@ -1,16 +1,18 @@
 {
-    "name": "is-it-a-button-lighthouse-audit",
-    "private": true,
-    "scripts": {
-        "run": "(cd audit && lighthouse https://example.com --config-path=config.js --view)"
-    },
-    "devDependencies": {
-        "lighthouse": "^9.6.8"
-    },
-    "dependencies": {
-        "@tensorflow/tfjs-node": "^4.2.0",
-        "gm": "^1.25.0",
-        "puppeteer": "^19.4.1",
-        "sharp": "^0.31.3"
-    }
+  "name": "is-it-a-button-lighthouse-audit",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.3.0"
+  },
+  "scripts": {
+    "run": "lighthouse https://example.com --config-path=./audit/config.js --view",
+    "check": "node --check audit/config.js && node --check audit/gatherer.js && node --check audit/big-screenshot-gatherer.js && node --check audit/anchor-looks-like-a-button.js && node --check test/audit.test.js",
+    "test": "node --test test/audit.test.js"
+  },
+  "dependencies": {
+    "@tensorflow/tfjs": "^4.22.0",
+    "lighthouse": "~12.5.1",
+    "sharp": "^0.34.2"
+  }
 }
