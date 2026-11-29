@@ -104,6 +104,7 @@ dist
 .tern-port
 
 *.report.html
+*.report.json
 .DS_Store
 audit/images/
 audit/**/*.png

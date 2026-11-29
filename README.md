@@ -1,14 +1,44 @@
 # Is it a button Lighthouse audit?
 
-This is an experiemental Lighthouse Audit that will look at all the `<a>` elements on a page and try to determine if it looks like a button or not.
+This is an experimental Lighthouse Audit that looks at visible `<a>` elements on a page and uses a TensorFlow.js image classifier to detect links styled to look like buttons.
 
 Learn more about [why](https://paul.kinlan.me/button-and-link-scraping-for-ml-training/) this is getting built.
 
-## Caveats
+## Requirements
 
-1. The ML currently operates on a heavily compressed rendering of the page which the Model is not great at.
-2. There are some training issues with links that go over multiple lines.
+- Node.js `>=20.3.0`
+- Google Chrome / Chromium (detected by `chrome-launcher` or `CHROME_PATH`)
+
+## Setup
+
+```sh
+npm install
+```
 
 ## How to use
 
-`lighthouse https://paul.kinlan.me/ --config-path=./audit/config.js --view`
+Run from the repository root using the locally installed Lighthouse CLI (or via `npm run run`):
+
+```sh
+npx lighthouse https://paul.kinlan.me/ --config-path=./audit/config.js --view
+```
+
+Or:
+
+```sh
+npm run run
+```
+
+To also save cropped debug PNGs to `audit/images/`, set `SAVE_DEBUG_IMAGES=1`.
+
+## Development
+
+```sh
+npm run check
+npm test
+```
+
+## Caveats
+
+1. There are some training issues with links that go over multiple lines.
+2. Inference runs on the pure-JS `@tensorflow/tfjs` CPU backend so it works across modern Node.js releases without native C++ addon builds.

@@ -1,134 +1,125 @@
-const { Gatherer } = require("lighthouse");
-const pageFunctions = require("lighthouse/lighthouse-core/lib/page-functions");
-const puppeteer = require("puppeteer");
+import { Gatherer } from "lighthouse";
+import { pageFunctions } from "lighthouse/core/lib/page-functions.js";
 
-// Heavily inspired by https://keepinguptodate.com/pages/2021/08/custom-lighthouse-audit/ and https://github.com/GoogleChrome/lighthouse/blob/main/docs/recipes/custom-gatherer-puppeteer/custom-gatherer.js
+/* global document window HTMLAnchorElement getElementsInDocument getNodeDetails */
 
-async function connect(driver) {
-  const browser = await puppeteer.connect({
-    browserWSEndpoint: await driver.wsEndpoint(),
-    defaultViewport: null,
-  });
-  const { targetInfo } = await driver.sendCommand("Target.getTargetInfo");
-  const puppeteerTarget = (await browser.targets()).find(
-    (target) => target._targetId === targetInfo.targetId
-  );
-  const page = await puppeteerTarget.page();
-  return { browser, page, executionContext: driver.executionContext };
-}
+/**
+ * Executed in the target page context to collect visible, non-occluded
+ * text-only anchor elements along with document-relative bounding boxes.
+ */
+/* c8 ignore start */
+export function collectNonOccludedAnchors() {
+  const initialScrollX = window.scrollX;
+  const initialScrollY = window.scrollY;
 
-async function getProperty(property, node) {
-  return await (await node.getProperty(property)).jsonValue();
-}
-
-const isOccluded = (anchor, page) =>
-  page.evaluate((el) => {
-    function isOccluded(element) {
-      const { x, y, width, height } = element.getBoundingClientRect();
-      const padding = 10;
-
-      // We inset {padding}px to avoid the edges of the button.
-      const elementsTopLeft = document.elementsFromPoint(
-        x + padding,
-        y + padding
-      );
-      const elementsTopRight = document.elementsFromPoint(
-        x + width - padding,
-        y + padding
-      );
-      const elementsBottomLeft = document.elementsFromPoint(
-        x + padding,
-        y + height - padding
-      );
-      const elementsBottomRight = document.elementsFromPoint(
-        x + width - padding,
-        y + height - padding
-      );
-
-      if (
-        elementsTopLeft.indexOf(element) == -1 ||
-        elementsTopRight.indexOf(element) == -1 ||
-        elementsBottomLeft.indexOf(element) == -1 ||
-        elementsBottomRight.indexOf(element) == -1
-      ) {
-        return true;
-      }
-
+  function isPointVisible(element, px, py) {
+    const stack = document.elementsFromPoint(px, py);
+    if (stack.length === 0) {
       return false;
+    }
+    return stack[0] === element || element.contains(stack[0]);
+  }
+
+  function measureAnchorRect(el) {
+    const initialRect = el.getBoundingClientRect();
+    if (initialRect.width <= 0 || initialRect.height <= 0) {
+      return null;
     }
 
     el.scrollIntoView({
       behavior: "auto",
       block: "center",
       inline: "center",
-    }); // reduce the chance of position: fixed elements blocking this element.
-
-    if (isOccluded(el)) {
-      return { width: 0, height: 0 };
-    }
+    });
 
     const { x, y, width, height } = el.getBoundingClientRect();
-
-    const elements = document.elementsFromPoint(x + width / 2, y + height / 2);
-
-    // We only want the button where it is clearly the top level element.
-    if (elements.indexOf(el) > -1) {
-      return {
-        left: Math.floor(Math.max(x - 10, 0) + scrollX),
-        top: Math.floor(Math.max(y - 10, 0) + scrollY),
-        width: Math.ceil(width + 20),
-        height: Math.ceil(height + 20)
-      };
+    if (width <= 0 || height <= 0) {
+      return null;
     }
-    // We ignore these later.
-    return { width: 0, height: 0 };
-  }, anchor);
 
-class NonOccludedAnchorElements extends Gatherer {
+    const padX = Math.min(10, width / 4);
+    const padY = Math.min(10, height / 4);
+    const visible =
+      isPointVisible(el, x + width / 2, y + height / 2) &&
+      isPointVisible(el, x + padX, y + padY) &&
+      isPointVisible(el, x + width - padX, y + padY) &&
+      isPointVisible(el, x + padX, y + height - padY) &&
+      isPointVisible(el, x + width - padX, y + height - padY);
+
+    if (!visible) {
+      return null;
+    }
+
+    const rawLeft = x + window.scrollX - 10;
+    const rawTop = y + window.scrollY - 10;
+    const left = Math.max(Math.floor(rawLeft), 0);
+    const top = Math.max(Math.floor(rawTop), 0);
+    const right = Math.ceil(rawLeft + width + 20);
+    const bottom = Math.ceil(rawTop + height + 20);
+
+    return {
+      left,
+      top,
+      width: Math.max(right - left, 0),
+      height: Math.max(bottom - top, 0),
+    };
+  }
+
+  const allAnchors = getElementsInDocument("a");
+  const textAnchors = allAnchors.filter((el) =>
+    el.matches("a:not([role=button]):not(:has(img)):not(:has(button))")
+  );
+
+  const elementSummaries = [];
+  for (const anchor of textAnchors) {
+    const position = measureAnchorRect(anchor);
+    if (!position || position.width <= 0 || position.height <= 0) {
+      continue;
+    }
+
+    const nodeDetails = getNodeDetails(anchor);
+    nodeDetails.newBoundingRect = position;
+
+    elementSummaries.push({
+      tagName: anchor.tagName,
+      rel: anchor.getAttribute("rel") || "",
+      href:
+        anchor instanceof HTMLAnchorElement
+          ? anchor.href
+          : anchor.href?.baseVal || "",
+      role: anchor.getAttribute("role") || "",
+      name: anchor.getAttribute("name") || "",
+      node: nodeDetails,
+    });
+  }
+
+  window.scrollTo(initialScrollX, initialScrollY);
+  return elementSummaries;
+}
+/* c8 ignore stop */
+
+export class NonOccludedAnchorElements extends Gatherer {
+  /** @type {import('lighthouse').LH.Gatherer.GathererMeta} */
+  meta = {
+    supportedModes: ["snapshot", "navigation"],
+  };
+
   /**
-   * @param {LH.Gatherer.PassContext} options
-   * @param {LH.Gatherer.LoadData} loadData
+   * @param {import('lighthouse').LH.Gatherer.Context} passContext
    */
-  async afterPass(options, loadData) {
-    const { driver } = options;
-    const { page, executionContext } = await connect(driver);
-    const anchors = await page.$$("a:not([role=button]):not(:has(img)):not(:has(button))"); // Only look at text links for now.
-
-    const unoccludedAnchors = [];
-    const elementSummaries = [];
-
-    for (const anchor of anchors) {
-      const result = await isOccluded(anchor, page);
-      if (result.width > 0 && result.height > 0) {
-        // result is more accurate.
-        unoccludedAnchors.push([anchor.asElement(), result]);
+  async getArtifact(passContext) {
+    return passContext.driver.executionContext.evaluate(
+      collectNonOccludedAnchors,
+      {
+        args: [],
+        useIsolation: true,
+        deps: [
+          pageFunctions.getElementsInDocument,
+          pageFunctions.getNodeDetails,
+        ],
       }
-    }
-
-    for (const [anchor, position] of unoccludedAnchors) {
-      const nodeDetailsFunction = pageFunctions.getNodeDetailsString;
-      // We need are jamming lighthouse's getNodeDetails function into a new function so we can pass it an argument in puppeteer... it's a hack..
-      const func = new Function('a', `${nodeDetailsFunction}; return getNodeDetails(a)`);
-      const nodeDetails = await anchor.evaluate(func)
-
-      // The bounding box is relative to the mainframe, but we want it relative to the top.
-      nodeDetails.newBoundingRect = position;
-
-      elementSummaries.push({
-        tagName: await getProperty("tagName", anchor),
-        rel: await getProperty("rel", anchor),
-        href: await getProperty("href", anchor),
-        role: await getProperty("role", anchor),
-        name: await getProperty("name", anchor),
-        node: nodeDetails // Might need to manipulate this to the correct coordinates.
-      });
-    }
-
-    /**
-     * @return {LH.Gatherer.PhaseResult}
-     */
-    return elementSummaries;
+    );
   }
 }
 
-module.exports = NonOccludedAnchorElements;
+export default NonOccludedAnchorElements;
